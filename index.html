@@ -1,26 +1,77 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Pocket Cat</title>
 <style>
 :root{color-scheme:dark;--accent:#f4b7ca;--muted:#a9a9b5}*{box-sizing:border-box}body{margin:0;background:#111218;color:#f4f2f5;font:16px system-ui,sans-serif}main{max-width:620px;margin:0 auto;padding:32px 18px 48px}header{margin-bottom:28px}h1{font-size:35px;letter-spacing:-1.6px;margin:10px 0 5px}h2{font-size:19px;margin:0 0 14px}p{color:var(--muted);line-height:1.5}section{background:#1b1c25;border:1px solid #33333e;border-radius:20px;padding:22px;margin-top:16px}.status{font-size:13px;color:var(--muted)}.status:before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:#c78d57;margin-right:8px}.status.online:before{background:#83d6ae}.cat{width:128px;height:64px;background:#07080d;border-radius:12px;padding:5px;margin-bottom:12px}textarea{width:100%;min-height:110px;resize:vertical;border:1px solid #3b3c48;background:#111218;color:white;border-radius:12px;padding:12px;font:inherit}button{border:0;border-radius:12px;background:var(--accent);color:#251721;padding:12px 16px;font:600 14px system-ui;cursor:pointer}button:disabled{opacity:.45;cursor:default}button.secondary{background:#2c2d39;color:#e5e2e8}button.selected{outline:2px solid var(--accent)}.line{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}.grow{flex:1}.small{font-size:12px;color:var(--muted)}canvas{display:block;width:100%;aspect-ratio:2;background:#000;image-rendering:pixelated;touch-action:none;border:1px solid #454653;border-radius:4px;cursor:crosshair}#result{min-height:24px;overflow-wrap:anywhere}footer{font-size:12px;color:var(--muted);margin:18px 4px}button:focus-visible,textarea:focus-visible{outline:2px solid #fff;outline-offset:3px}
-</style></head><body><main><header><svg class="cat" viewBox="0 0 128 64" aria-label="Котик" role="img"><path d="M13 19 V3 L37 17 M114 19 V3 L90 17" stroke="#f4b7ca" stroke-width="2" fill="none"/><rect x="10" y="24" width="44" height="30" rx="13" fill="#f4b7ca"/><rect x="74" y="24" width="44" height="30" rx="13" fill="#f4b7ca"/></svg><h1>Pocket Cat</h1><p>Маленькие послания прямо на экран котика.</p><div class="status" id="status">Подключение…</div></header>
+</style></head><body><main><header><svg class="cat" viewBox="0 0 128 64" aria-label="Котик" role="img"><path d="M13 19 V3 L37 17 M114 19 V3 L90 17" stroke="#f4b7ca" stroke-width="2" fill="none"/><rect x="10" y="24" width="44" height="30" rx="13" fill="#f4b7ca"/><rect x="74" y="24" width="44" height="30" rx="13" fill="#f4b7ca"/></svg><h1>Pocket Cat</h1><p>Маленькие послания прямо на экран котика.</p><div class="status" id="status">Введи пароль брокера</div><form id="loginForm" class="line"><input id="password" type="password" autocomplete="current-password" required placeholder="Пароль pocketcat_web" aria-label="Пароль MQTT" style="min-width:0;flex:1;background:#111218;color:white;border:1px solid #454653;border-radius:12px;padding:12px;font:inherit"><button id="loginButton" type="submit">Подключить</button></form></header>
 <section><h2>01 · Сообщение</h2><textarea id="text" maxlength="240" placeholder="Напиши что-нибудь…" aria-label="Сообщение"></textarea><div class="line"><span class="small grow" id="count">0 / 240</span><button id="sendText" disabled>Отправить текст</button></div></section>
 <section><h2>02 · Рисунок</h2><p class="small">128 × 64 пикселя · белое на чёрном</p><canvas id="screen" width="128" height="64" aria-label="Холст для рисования"></canvas><div class="line"><button class="secondary selected" id="pen" aria-pressed="true">Кисть</button><button class="secondary" id="eraser" aria-pressed="false">Ластик</button><button class="secondary" id="clear">Очистить</button><label class="small">Размер <select id="size"><option value="1">1</option><option value="2" selected>2</option><option value="4">4</option></select></label></div><div class="line"><span class="grow"></span><button id="sendImage" disabled>Отправить рисунок</button></div></section>
-<p id="result" role="status" aria-live="polite"></p><footer>Тестовая версия · публичный MQTT-брокер. Не отправляй личные или конфиденциальные данные.</footer></main>
+<p id="result" role="status" aria-live="polite"></p><footer>Защищённое MQTT-соединение · Pocket Cat 0.4. Пароль не сохраняется на сайте. Сообщения не имеют сквозного шифрования.</footer></main>
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.4/dist/mqtt.min.js"></script>
 <script>
 'use strict';
 const DEVICE_ID = 'cat-69ac86d59d484cb48e38';
-const BROKER_URL = 'wss://broker.emqx.io:8084/mqtt';
+const BROKER_URL = 'wss://dbb9f161.ala.eu-central-1.emqxsl.com:8084/mqtt';
 const base='pocketcat/'+DEVICE_ID+'/';
 const $=id=>document.getElementById(id);
 const text=$('text'), canvas=$('screen'),ctx=canvas.getContext('2d',{willReadFrequently:true});
-let lastStatus=0, pending=null, client=null, subscribed=false;
+let lastStatus=0, client=null, subscribed=false, publishing=false, generation=0;
+const jobs=new Map();
 function report(s){$('result').textContent=s;}
-function refresh(){const online=!!(client?.connected && subscribed && Date.now()-lastStatus<16000);$('status').textContent=online?'Котик на связи':client?.connected?'Брокер подключён · ждём котика':'Нет связи с брокером';$('status').classList.toggle('online',online);$('sendText').disabled=!online||!!pending||!text.value.trim();$('sendImage').disabled=!online||!!pending;}
+function refresh(){
+  const ready=!!(client?.connected && subscribed);
+  const online=ready && Date.now()-lastStatus<16000;
+  $('status').textContent=online?'Котик на связи':ready?'Брокер подключён · котик вне сети':client?'Подключение к брокеру…':'Введи пароль брокера';
+  $('status').classList.toggle('online',online);
+  $('sendText').disabled=!ready||publishing||!text.value.trim();
+  $('sendImage').disabled=!ready||publishing;
+}
 text.addEventListener('input',()=>{$('count').textContent=text.value.length+' / 240';refresh();});
-function send(kind,data){if(pending||!client?.connected||!subscribed||Date.now()-lastStatus>=16000)return;const id=crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);pending={id,payload:JSON.stringify({id,kind,data}),attempts:0,timer:null};report('Отправляем…');refresh();transmit();}
-function finish(s){if(pending)clearTimeout(pending.timer);pending=null;report(s);refresh();}
-function transmit(){if(!pending)return;if(pending.attempts>=3){finish('Нет подтверждения от котика. Доставка не подтверждена.');return;}const job=pending;job.attempts++;if(client.connected){client.publish(base+'inbox',job.payload,{qos:1,retain:false},err=>{if(err&&pending===job)report('Ошибка передачи, повторяем…');});}job.timer=setTimeout(()=>{if(pending===job)transmit();},5000);}
-if(window.mqtt){client=mqtt.connect(BROKER_URL,{clientId:'web-'+Math.random().toString(36).slice(2),clean:true,connectTimeout:10000,reconnectPeriod:3000});client.on('connect',()=>{lastStatus=0;subscribed=false;client.subscribe([base+'ack',base+'status'],{qos:0},err=>{subscribed=!err;refresh();});refresh();});client.on('close',()=>{lastStatus=0;subscribed=false;refresh();});client.on('error',()=>refresh());client.on('message',(topic,payload)=>{if(topic===base+'status'&&payload.toString()==='online'){lastStatus=Date.now();refresh();return;}if(topic===base+'ack'&&pending){try{const a=JSON.parse(payload.toString());if(a.id!==pending.id)return;if(a.result==='ok')finish('Доставлено на котика ✓');else if(a.result==='full')finish('Очередь сообщений заполнена.');else finish('Котик отклонил сообщение.');}catch(e){}}});}else report('Не загрузилась MQTT-библиотека. Проверь интернет.');
+function send(kind,data){
+  if(publishing||!client?.connected||!subscribed)return;
+  const id=crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);
+  const job={id,done:false}; jobs.set(id,job);
+  if(jobs.size>100)jobs.delete(jobs.keys().next().value);
+  publishing=true;report('Отправляем…');refresh();
+  const active=client;
+  active.publish(base+'inbox',JSON.stringify({id,kind,data}),{qos:1,retain:false},err=>{
+    if(client!==active)return;
+    publishing=false;
+    if(!job.done)report(err?'Ошибка публикации. Доставка не подтверждена.':'Брокер принял публикацию. Ожидаем подтверждения котика.');
+    refresh();
+  });
+}
+$('loginForm').onsubmit=e=>{
+  e.preventDefault();
+  if(!window.mqtt){report('Не загрузилась MQTT-библиотека. Проверь интернет.');return;}
+  const password=$('password').value;
+  if(!password)return;
+  generation++; const g=generation;
+  if(client)client.end(true);
+  subscribed=false;lastStatus=0;publishing=false;
+  client=mqtt.connect(BROKER_URL,{username:'pocketcat_web',password,clientId:'web-'+Math.random().toString(36).slice(2),protocolVersion:4,clean:true,keepalive:30,connectTimeout:10000,reconnectPeriod:3000,resubscribe:false});
+  $('password').value='';
+  const active=client;
+  const current=()=>g===generation && client===active;
+  active.on('connect',()=>{
+    if(!current())return;lastStatus=0;subscribed=false;
+    active.subscribe([base+'ack',base+'status'],{qos:0},(err,granted)=>{
+      if(!current())return;
+      subscribed=!err && granted?.length===2 && granted.every(x=>x.qos!==128);
+      if(!subscribed)report('Нет разрешения на подписку. Проверь Authorization.');
+      else report('Брокер подключён. Можно отправлять сообщения.');
+      refresh();
+    });refresh();
+  });
+  active.on('close',()=>{if(current()){lastStatus=0;subscribed=false;refresh();}});
+  active.on('error',err=>{if(current()){report('Ошибка MQTT: '+err.message);refresh();}});
+  active.on('message',(topic,payload)=>{
+    if(!current())return;
+    if(topic===base+'status'&&payload.toString()==='online'){lastStatus=Date.now();refresh();return;}
+    if(topic!==base+'ack')return;
+    try{const a=JSON.parse(payload.toString()),job=jobs.get(a.id);if(!job)return;job.done=true;
+      report(a.result==='ok'?'Доставлено на котика ✓':a.result==='full'?'Очередь котика заполнена. Отправь позже.':'Котик отклонил сообщение.');
+    }catch(e){}
+  });refresh();
+};
 setInterval(refresh,1000);refresh();
 function clear(){ctx.fillStyle='#000';ctx.fillRect(0,0,128,64);}clear();
 let erase=false,last=null,pointer=null;

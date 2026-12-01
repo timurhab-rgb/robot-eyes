@@ -23,10 +23,7 @@ except ImportError:
 # Wi-Fi
 # ================================
 WIFI_NETWORKS = (
-    ("Knokey_WiFi", "Qwerty12345"),
-    ("Beeline_2G_F26159", "sGRpKQqQ"),
-    ("iPhone (Диана)", "diana188"),
-    ("Vertikal463_2.4G", "18071712"),
+    ("addres", "password")
 )
 
 last_good_ssid = None
